@@ -110,6 +110,45 @@ class WebsiteFleetQuote
         }
     }
 
+    /**
+     * Fleet fare for every linked vehicle — shown when the customer has not chosen a vehicle yet.
+     *
+     * @return array<int, array{vehicle_id: int, vehicle: string, seats: int, available: bool, total_formatted: ?string, message: ?string}>|null
+     */
+    public function quoteAll(TripType $type, iterable $vehicles, array $input): ?array
+    {
+        if (! $this->fares->available() || ! is_numeric($input['pickup_lat'] ?? null)) {
+            return null;
+        }
+
+        $rows = [];
+        foreach ($vehicles as $vehicle) {
+            if (! $vehicle->fleet_model_id || ! ($q = $this->quote($type, $vehicle, $input))) {
+                continue;
+            }
+            $rows[] = [
+                'vehicle_id' => $vehicle->id,
+                'vehicle' => $q['vehicle'] ?? $vehicle->name,
+                'seats' => (int) $vehicle->passenger_capacity,
+                'available' => (bool) $q['available'],
+                'total_formatted' => $q['total_formatted'],
+                'message' => $q['message'],
+            ];
+        }
+
+        return $rows ?: null;
+    }
+
+    /** The fleet connection is on and the vehicle is linked, but the customer typed a place without picking a suggestion. */
+    public function needsMapPoints(?VehicleCategory $vehicle, array $input, TripType $type): bool
+    {
+        if (! $this->fares->available() || ! $vehicle?->fleet_model_id) {
+            return false;
+        }
+
+        return ! is_numeric($input['pickup_lat'] ?? null) || ($type !== TripType::Rental && ! is_numeric($input['drop_lat'] ?? null));
+    }
+
     /** Rental packages for the vehicle and pickup point, for the booking form. */
     public function rentalPackages(VehicleCategory $vehicle, ?float $lat, ?float $lng): array
     {

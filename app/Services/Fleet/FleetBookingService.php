@@ -2,7 +2,10 @@
 
 namespace App\Services\Fleet;
 
+use App\Enums\TripType;
+use App\Models\Booking;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use MongoDB\BSON\UTCDateTime;
 
@@ -22,6 +25,69 @@ class FleetBookingService
         private readonly FleetFareService $fares,
         private readonly ZoneResolver $zones,
     ) {}
+
+    /** Website bookings are sent to Manage Enquiry when the fleet connection is on. */
+    public function enabled(): bool
+    {
+        return config('fleet.push_bookings') && $this->mongo->available();
+    }
+
+    /**
+     * Send a saved website booking to Manage Enquiry — always, even without a fleet fare (then the fare is 0 and
+     * marked "quote needed" with the reason, and the dispatcher completes it in Edit Enquiry). Records the result on
+     * the booking; never throws.
+     *
+     * @param  array|null  $fleet  the 'fleet' part of a fleet estimate, when one was available
+     */
+    public function pushWebsiteBooking(Booking $booking, ?array $fleet = null, ?string $fareNote = null, ?string $pickupCity = null): bool
+    {
+        if (! $this->enabled() || $booking->fleet_enquiry_id) {
+            return false;
+        }
+
+        try {
+            $tz = config('fleet.timezone');
+            $vehicle = $booking->vehicleCategory;
+            $type = $booking->trip_type;
+            $fleet ??= [
+                'trip_type' => match ($type) { TripType::Local => FleetFareService::LOCAL, TripType::Rental => FleetFareService::RENTAL, default => FleetFareService::OUTSTATION },
+                'os_trip_type' => $type === TripType::Outstation ? 2 : 1,
+                'days' => $type === TripType::Outstation && $booking->return_date ? max(1, $booking->travel_date->diffInDays($booking->return_date) + 1) : 1,
+                'model_id' => (int) ($booking->fleet_model_id ?: $vehicle?->fleet_model_id ?: 0),
+                'subtotal' => 0, 'tax_amount' => 0, 'tax_rate' => $this->settings->tax(), 'total' => 0,
+                'distance_km' => (float) ($booking->distance_km ?? 0), 'duration_sec' => (int) ($booking->duration_sec ?? 0),
+                'plan' => null, 'fare_info' => null, 'split' => [],
+            ];
+
+            $enquiryId = $this->create([
+                'reference' => $booking->reference,
+                'name' => $booking->customer_name,
+                'phone' => $booking->customer_phone,
+                'email' => $booking->customer_email,
+                'pickup_location' => trim($booking->pickup_location.($booking->pickup_address ? ' ('.$booking->pickup_address.')' : '')),
+                'drop_location' => $booking->drop_location ? trim($booking->drop_location.($booking->drop_address ? ' ('.$booking->drop_address.')' : '')) : null,
+                'pickup_lat' => $booking->pickup_lat !== null ? (float) $booking->pickup_lat : null,
+                'pickup_lng' => $booking->pickup_lng !== null ? (float) $booking->pickup_lng : null,
+                'drop_lat' => $booking->drop_lat !== null ? (float) $booking->drop_lat : null,
+                'drop_lng' => $booking->drop_lng !== null ? (float) $booking->drop_lng : null,
+                'pickup_at' => CarbonImmutable::parse($booking->travel_date->format('Y-m-d').' '.($booking->travel_time ?: '09:00'), $tz),
+                'passengers' => $booking->passengers,
+                'notes' => trim(($booking->rental_package ? 'Rental package: '.$booking->rental_package.'. ' : '').($booking->return_date ? 'Return: '.$booking->return_date->format('d M Y').'. ' : '').(string) $booking->customer_notes),
+                'city_name' => $pickupCity ?: $booking->pickupCity?->name,
+                'fare_note' => $fareNote,
+                'vehicle_name' => $vehicle?->name,
+            ], $fleet);
+
+            $booking->forceFill(['fleet_enquiry_id' => $enquiryId, 'fleet_synced_at' => now(), 'fleet_sync_error' => null])->save();
+
+            return true;
+        } catch (\Throwable $e) {
+            Log::error('Fleet enquiry push failed', ['reference' => $booking->reference, 'error' => $e->getMessage()]);
+            $booking->forceFill(['fleet_sync_error' => Str::limit($e->getMessage(), 490)])->save();
+
+            return false;
+        }
+    }
 
     /**
      * @param  array{name: ?string, phone: string, email: ?string, pickup_location: string, drop_location: ?string, pickup_lat: float, pickup_lng: float, drop_lat: ?float, drop_lng: ?float, pickup_at: CarbonImmutable, passengers: ?int, notes: ?string, city_name: ?string, reference: string}  $b
@@ -64,9 +130,8 @@ class FleetBookingService
             'company_id' => $companyId,
             'corporate_company_id' => 0,
             'current_location' => $b['pickup_location'],
-            'pickup_latitude' => $b['pickup_lat'],
-            'pickup_longitude' => $b['pickup_lng'],
-            'loc' => ['type' => 'Point', 'coordinates' => [(float) $b['pickup_lng'], (float) $b['pickup_lat']]],
+            'pickup_latitude' => $b['pickup_lat'] ?? '',
+            'pickup_longitude' => $b['pickup_lng'] ?? '',
             'drop_location' => (string) ($b['drop_location'] ?? ''),
             'drop_latitude' => $b['drop_lat'] ?? '',
             'drop_longitude' => $b['drop_lng'] ?? '',
@@ -118,7 +183,7 @@ class FleetBookingService
             'daily_rental_model_admin_commission' => $commission('daily_rental_model_admin_commission'),
             'model_commission_enable' => $hasModelCommission ? ($model['model_commission'] ?? 0) : 0,
             'fixed_fare_select' => 0,
-            'fare_info' => $this->fares->commonModelFare($modelId, (float) $b['pickup_lat'], (float) $b['pickup_lng']) ?? [],
+            'fare_info' => $modelId > 0 ? ($this->fares->commonModelFare($modelId, (float) ($b['pickup_lat'] ?? 0), (float) ($b['pickup_lng'] ?? 0)) ?? []) : [],
             'now_after' => 1,
             'taxi_submodel' => 0,
             'taxi_submodelname' => '0',
@@ -129,7 +194,17 @@ class FleetBookingService
             'baby_seater3' => 0, 'baby_seater_name3' => '', 'baby_seatercount3' => 0,
             'babyfare' => 0,
             'website_reference' => $b['reference'],
+            // Website fare: 'estimated' (fleet fare above) or 'quote_needed' (the dispatcher sets the fare when editing).
+            'website_fare_status' => (float) $fleet['total'] > 0 ? 'estimated' : 'quote_needed',
+            'website_fare_note' => (string) ($b['fare_note'] ?? ''),
+            'website_vehicle' => (string) ($b['vehicle_name'] ?? ''),
         ];
+
+        // Map point only when the customer picked a Google suggestion (the dispatcher can set it in Edit Enquiry).
+        $hasPickupPoint = is_numeric($b['pickup_lat'] ?? null) && is_numeric($b['pickup_lng'] ?? null) && (float) $b['pickup_lat'] != 0.0;
+        if ($hasPickupPoint) {
+            $doc['loc'] = ['type' => 'Point', 'coordinates' => [(float) $b['pickup_lng'], (float) $b['pickup_lat']]];
+        }
 
         if ($tripType !== FleetFareService::LOCAL) {
             $plan = $fleet['plan'] ?? [];
@@ -175,8 +250,10 @@ class FleetBookingService
             }
         }
 
-        $doc['booking_zone'] = $this->zones->snapshot((float) $b['pickup_lat'], (float) $b['pickup_lng'], $b['drop_lat'] ?? null, $b['drop_lng'] ?? null)
-            + ['checked_at' => $now->format('Y-m-d H:i:s')];
+        if ($hasPickupPoint) {
+            $doc['booking_zone'] = $this->zones->snapshot((float) $b['pickup_lat'], (float) $b['pickup_lng'], $b['drop_lat'] ?? null, $b['drop_lng'] ?? null)
+                + ['checked_at' => $now->format('Y-m-d H:i:s')];
+        }
 
         // Denormalised info the dispatcher screens read (Model_Commonmodel::get_trip_location()).
         $doc += $this->tripLocationInfo($passengerId, $companyId);

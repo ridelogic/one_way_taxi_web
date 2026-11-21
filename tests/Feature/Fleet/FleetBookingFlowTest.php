@@ -76,14 +76,25 @@ class FleetBookingFlowTest extends TestCase
             ->assertJsonFragment(['message' => 'We could not measure the road distance for this route. Submit your request and our team will call you with the fare.']);
     }
 
+    /** The real booking service with only create() (the MongoDB insert) mocked. */
+    private function pushService(): Mockery\MockInterface
+    {
+        $push = Mockery::mock(FleetBookingService::class, [
+            app(FleetMongo::class), app(\App\Services\Fleet\FleetSettings::class),
+            app(\App\Services\Fleet\FleetFareService::class), app(\App\Services\Fleet\ZoneResolver::class),
+        ])->makePartial();
+        $this->app->instance(FleetBookingService::class, $push);
+
+        return $push;
+    }
+
     public function test_booking_is_saved_with_the_fleet_fare_and_sent_to_the_dispatcher(): void
     {
-        $push = Mockery::mock(FleetBookingService::class);
+        $push = $this->pushService();
         $push->shouldReceive('create')->once()->withArgs(function (array $b, array $fleet) {
             return $b['phone'] === '+919840012345' && $b['pickup_lat'] === 11.0168 && $b['city_name'] === 'Coimbatore'
                 && $fleet['trip_type'] === 1 && $fleet['model_id'] === 1 && $fleet['total'] === 2078.0;
         })->andReturn(501);
-        $this->app->instance(FleetBookingService::class, $push);
 
         $this->post('/book', $this->payload())->assertRedirect();
 
@@ -99,9 +110,7 @@ class FleetBookingFlowTest extends TestCase
 
     public function test_a_mongo_failure_keeps_the_website_booking_and_records_the_error(): void
     {
-        $push = Mockery::mock(FleetBookingService::class);
-        $push->shouldReceive('create')->once()->andThrow(new \RuntimeException('connection timed out'));
-        $this->app->instance(FleetBookingService::class, $push);
+        $this->pushService()->shouldReceive('create')->once()->andThrow(new \RuntimeException('connection timed out'));
 
         $this->post('/book', $this->payload())->assertRedirect();
 
@@ -114,11 +123,64 @@ class FleetBookingFlowTest extends TestCase
     public function test_unlinked_vehicles_keep_the_website_fare_rules(): void
     {
         VehicleCategory::whereKey($this->vehicleId)->update(['fleet_model_id' => null]);
-        $push = Mockery::mock(FleetBookingService::class);
-        $push->shouldNotReceive('create');
-        $this->app->instance(FleetBookingService::class, $push);
 
         $this->postJson('/fare-estimate', $this->payload())->assertOk()->assertJsonMissing(['basis' => 'operating_zone']);
+    }
+
+    public function test_a_booking_without_a_fleet_fare_still_goes_to_manage_enquiry(): void
+    {
+        // One Way across town (10 km) is below the 60 km Outstation minimum → no fleet fare.
+        $push = $this->pushService();
+        $push->shouldReceive('create')->once()->withArgs(function (array $b, array $fleet) {
+            return $fleet['total'] === 0 && $fleet['trip_type'] === 3 && $fleet['model_id'] === 1
+                && str_contains((string) $b['fare_note'], 'minimum Outstation distance') && $b['vehicle_name'] === 'SUV';
+        })->andReturn(502);
+
+        $this->post('/book', $this->payload(['trip_type' => 'one_way']))->assertRedirect();
+
+        $booking = Booking::latest('id')->first();
+        $this->assertNull($booking->estimated_fare);
+        $this->assertSame(502, (int) $booking->fleet_enquiry_id);
+    }
+
+    public function test_a_booking_typed_without_map_suggestions_still_goes_to_manage_enquiry(): void
+    {
+        $push = $this->pushService();
+        $push->shouldReceive('create')->once()->withArgs(fn (array $b, array $fleet) => $b['pickup_lat'] === null && $fleet['total'] === 0)->andReturn(503);
+
+        $this->post('/book', $this->payload(['pickup_lat' => null, 'pickup_lng' => null, 'drop_lat' => null, 'drop_lng' => null]))->assertRedirect();
+
+        $this->assertSame(503, (int) Booking::latest('id')->value('fleet_enquiry_id'));
+    }
+
+    public function test_without_a_vehicle_the_estimate_lists_every_vehicles_fleet_fare(): void
+    {
+        $this->postJson('/fare-estimate', $this->payload(['vehicle_category_id' => null]))
+            ->assertOk()
+            ->assertJsonPath('options.0.vehicle', 'SUV')
+            ->assertJsonPath('options.0.total_formatted', '₹2,078')
+            ->assertJsonPath('options.0.vehicle_id', $this->vehicleId);
+    }
+
+    public function test_a_typed_place_asks_for_a_suggestion_instead_of_a_wrong_fare(): void
+    {
+        $this->postJson('/fare-estimate', $this->payload(['drop_lat' => null, 'drop_lng' => null]))
+            ->assertOk()
+            ->assertJson(['available' => false, 'message' => 'Select the pickup and drop location from the suggestions list to see the fare.']);
+    }
+
+    public function test_backfill_command_sends_future_bookings_missing_from_manage_enquiry(): void
+    {
+        config(['fleet.push_bookings' => false]); // booking saved while sending was off
+        $this->post('/book', $this->payload())->assertRedirect();
+        $booking = Booking::latest('id')->first();
+        $this->assertNull($booking->fleet_enquiry_id);
+
+        config(['fleet.push_bookings' => true]);
+        $this->pushService()->shouldReceive('create')->once()->andReturn(504);
+
+        $this->artisan('fleet:push-enquiries')->expectsOutputToContain('1 of 1 booking(s) sent')->assertSuccessful();
+        $this->assertSame(504, (int) $booking->fresh()->fleet_enquiry_id);
     }
 
     public function test_booking_page_offers_google_places_and_marks_linked_vehicles(): void

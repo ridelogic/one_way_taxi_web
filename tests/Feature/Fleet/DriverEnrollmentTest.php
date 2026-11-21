@@ -18,6 +18,8 @@ class DriverEnrollmentTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected bool $seed = true; // the test database is shared — keep it seeded like the other feature tests
+
     private FakeFleetMongo $mongo;
 
     protected function setUp(): void

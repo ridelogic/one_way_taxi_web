@@ -1,6 +1,8 @@
 @props(['estimate' => null])
 <div {{ $attributes->class(['card p-6']) }}>
     <h2 class="text-lg font-bold">Fare estimate</h2>
+    {{-- Replaced live by the booking form script (resources/js/site.js) as the trip details change. --}}
+    <div data-estimate-panel-body>
     @if ($estimate && $estimate['available'])
         <p class="mt-2 text-sm font-semibold text-ink">{{ $estimate['route_name'] }} · {{ (float) $estimate['distance_km'] }} km · {{ $estimate['duration'] }}</p>
         @if (! empty($estimate['starting_from']))
@@ -31,5 +33,6 @@
     @else
         <p class="mt-3 text-sm text-ink-soft">Enter your route and vehicle to see an estimate.</p>
     @endif
+    </div>
     <p class="mt-4 border-t border-line pt-4 text-xs leading-relaxed text-ink-soft/80">{{ settings('fare_disclaimer') }}</p>
 </div>

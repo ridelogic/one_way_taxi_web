@@ -219,9 +219,61 @@
         var tripType = function () { var c = form.querySelector('[data-trip-type]:checked'); return c ? c.value : 'one_way'; };
         var timer, controller;
 
+        // The "Fare estimate" card beside the form shows the same result, with the full fare breakdown.
+        var panel = document.querySelector('[data-estimate-panel-body]');
+        var renderPanel = function (data) {
+            if (!panel) return;
+            var h = '';
+            if (data.options && data.options.length) {
+                h = '<p class="mt-3 text-sm font-semibold text-ink">' + escapeHtml(data.message) + '</p><ul class="mt-3 space-y-2">';
+                data.options.forEach(function (o) {
+                    h += '<li><button type="button" data-pick-vehicle="' + o.vehicle_id + '" class="flex w-full items-center justify-between gap-3 rounded-xl border border-line px-4 py-3 text-left hover:border-gold">'
+                        + '<span><strong class="text-forest">' + escapeHtml(o.vehicle) + '</strong><br><small class="text-ink-soft">' + o.seats + ' seats</small></span>'
+                        + (o.available ? '<span class="font-display text-lg font-extrabold whitespace-nowrap text-gold-600">' + escapeHtml(o.total_formatted) + '</span>' : '<small class="max-w-[55%] text-right text-ink-soft">' + escapeHtml(o.message || 'Not available') + '</small>')
+                        + '</button></li>';
+                });
+                h += '</ul>';
+            } else if (!data.available) {
+                h = '<p class="mt-3 text-sm text-ink-soft">' + escapeHtml(data.message || 'We will call you with a quote for this trip.') + '</p>';
+            } else {
+                var meta = [data.vehicle, data.route_name, data.distance_km && parseFloat(data.distance_km) > 0 ? parseFloat(data.distance_km) + ' km' : '', data.duration].filter(Boolean);
+                h = '<p class="mt-2 text-sm font-semibold text-ink">' + meta.map(escapeHtml).join(' · ') + '</p>';
+                if (data.starting_from) {
+                    h += '<p class="mt-3 text-ink-soft">Starting from <span class="font-display text-2xl font-extrabold text-gold-600">' + escapeHtml(data.total_formatted) + '</span></p>';
+                } else {
+                    h += '<table class="mt-4 w-full text-sm"><tbody>';
+                    (data.lines || []).forEach(function (l) {
+                        h += '<tr class="border-b border-dashed border-line"><td class="py-2 text-ink-soft">' + escapeHtml(l.label) + '</td><td class="py-2 text-right font-semibold whitespace-nowrap">' + escapeHtml(l.formatted) + '</td></tr>';
+                    });
+                    h += '</tbody><tfoot><tr><td class="pt-3 font-display font-bold text-forest">Estimated total</td><td class="pt-3 text-right font-display text-xl font-extrabold text-gold-600">' + escapeHtml(data.total_formatted) + '</td></tr></tfoot></table>';
+                }
+                if (data.message) h += '<p class="mt-3 text-sm text-ink-soft">' + escapeHtml(data.message) + '</p>';
+                if (data.excluded && data.excluded.length) h += '<p class="mt-3 text-sm text-ink-soft"><strong class="text-ink">Not included:</strong> ' + data.excluded.map(escapeHtml).join('; ') + '.</p>';
+            }
+            panel.innerHTML = h;
+        };
+
+        // Picking a vehicle from the fare list selects it in the form.
+        document.addEventListener('click', function (e) {
+            var btn = e.target.closest('[data-pick-vehicle]');
+            var select = form.querySelector('[name="vehicle_category_id"]');
+            if (!btn || !select) return;
+            select.value = btn.getAttribute('data-pick-vehicle');
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+            select.focus();
+        });
+
         var render = function (data) {
+            renderPanel(data);
             output.hidden = false;
             output.classList.toggle('quote-preview--muted', !data.available);
+            if (data.options && data.options.length) {
+                output.classList.remove('quote-preview--muted');
+                output.innerHTML = escapeHtml(data.message) + '<br>' + data.options.map(function (o) {
+                    return '<button type="button" data-pick-vehicle="' + o.vehicle_id + '" class="mt-1 mr-2 inline-block underline">' + escapeHtml(o.vehicle) + ': <strong>' + escapeHtml(o.available ? o.total_formatted : 'n/a') + '</strong></button>';
+                }).join('');
+                return;
+            }
             if (!data.available) {
                 output.textContent = data.message || 'We will call you with a quote for this trip.';
                 return;

@@ -79,8 +79,21 @@ class BookingController extends Controller
     public function estimate(FareEstimateRequest $request): JsonResponse
     {
         $vehicle = $request->filled('vehicle_category_id') ? VehicleCategory::find($request->integer('vehicle_category_id')) : null;
+        $input = $request->fleetInput();
+        $base = ['available' => false, 'starting_from' => false, 'route_id' => null, 'route_name' => null, 'distance_km' => null,
+            'duration' => null, 'lines' => [], 'excluded' => [], 'total' => null, 'total_formatted' => null, 'is_sample' => false];
 
-        return response()->json($this->fleet->quote($request->tripType(), $vehicle, $request->fleetInput()) ?? $this->quote(
+        // No vehicle yet: show the fleet fare of every vehicle so the customer can compare and pick one.
+        if (! $vehicle && ($options = $this->fleet->quoteAll($request->tripType(), $this->fleet->bookableVehicles(VehicleCategory::active()->ordered()->get()), $input))) {
+            return response()->json($base + ['options' => $options, 'message' => 'Fares for this trip — choose a vehicle:']);
+        }
+
+        // Fleet-priced vehicle but the place was typed, not picked from the suggestions (no map point → no fare).
+        if ($this->fleet->needsMapPoints($vehicle, $input, $request->tripType())) {
+            return response()->json($base + ['message' => 'Select the pickup'.($request->tripType() === TripType::Rental ? '' : ' and drop').' location from the suggestions list to see the fare.']);
+        }
+
+        return response()->json($this->fleet->quote($request->tripType(), $vehicle, $input) ?? $this->quote(
             $request->tripType(),
             $request->pickupCity(),
             $request->destinationCity(),
@@ -170,9 +183,14 @@ class BookingController extends Controller
             'user_agent' => Str::limit((string) $request->userAgent(), 250, ''),
         ]));
 
-        if ($fleet && $estimate['available']) {
-            $this->pushToFleet($booking, $fleet, $request->input('pickup_city'));
-        }
+        // Every website booking goes to the dispatcher's Manage Enquiry — with the fleet fare when there is one,
+        // otherwise as "quote needed" with the reason (e.g. below the minimum outstation distance).
+        $this->fleetBookings->pushWebsiteBooking(
+            $booking,
+            $fleet && $estimate['available'] ? $fleet : null,
+            $estimate['available'] ? null : ($estimate['message'] ?? null),
+            $request->input('pickup_city'),
+        );
 
         // Only the browser that created the booking may view its confirmation page.
         $references = array_slice(array_merge($request->session()->get(self::SESSION_KEY, []), [$booking->reference]), -10);
@@ -193,43 +211,6 @@ class BookingController extends Controller
             'booking' => $booking,
             'seo' => Seo::make('Booking Request Received')->noindex(),
         ]);
-    }
-
-    /**
-     * Also save the booking in the fleet MongoDB as an enquiry (dispatcher → Manage Enquiry, from where it is moved
-     * to Manage Trips). The website booking is already
-     * saved, so a failure here never loses the customer's request — it is recorded on the booking for the team.
-     */
-    private function pushToFleet(Booking $booking, array $fleet, ?string $pickupCity): void
-    {
-        if (! config('fleet.push_bookings')) {
-            return;
-        }
-
-        try {
-            $tz = config('fleet.timezone');
-            $enquiryId = $this->fleetBookings->create([
-                'reference' => $booking->reference,
-                'name' => $booking->customer_name,
-                'phone' => $booking->customer_phone,
-                'email' => $booking->customer_email,
-                'pickup_location' => trim($booking->pickup_location.($booking->pickup_address ? ' ('.$booking->pickup_address.')' : '')),
-                'drop_location' => $booking->drop_location ? trim($booking->drop_location.($booking->drop_address ? ' ('.$booking->drop_address.')' : '')) : null,
-                'pickup_lat' => (float) $booking->pickup_lat,
-                'pickup_lng' => (float) $booking->pickup_lng,
-                'drop_lat' => $booking->drop_lat !== null ? (float) $booking->drop_lat : null,
-                'drop_lng' => $booking->drop_lng !== null ? (float) $booking->drop_lng : null,
-                'pickup_at' => CarbonImmutable::parse($booking->travel_date->format('Y-m-d').' '.($booking->travel_time ?: '09:00'), $tz),
-                'passengers' => $booking->passengers,
-                'notes' => $booking->customer_notes,
-                'city_name' => $pickupCity ?: $booking->pickupCity?->name,
-            ], $fleet);
-
-            $booking->forceFill(['fleet_enquiry_id' => $enquiryId, 'fleet_synced_at' => now(), 'fleet_sync_error' => null])->save();
-        } catch (\Throwable $e) {
-            Log::error('Fleet booking push failed', ['reference' => $booking->reference, 'error' => $e->getMessage()]);
-            $booking->forceFill(['fleet_sync_error' => Str::limit($e->getMessage(), 490)])->save();
-        }
     }
 
     /** Full per-vehicle estimate for one-way trips with a vehicle; otherwise the route's starting fare. */
