@@ -43,7 +43,7 @@
             </div>
         </div>
 
-        @if (settings()->bool('demo_mode') && $popularRoutes->contains('is_sample_fare', true))
+        @if (settings()->bool('demo_mode') && $popularRoutes->contains(fn ($r) => $r->showsSamplePrice()))
             <p class="mt-6 text-xs text-ink-soft">Fares marked <span class="badge-sample">Sample</span> are demonstration values pending verification. Tolls, permits and parking extra as applicable.</p>
         @endif
     </div>

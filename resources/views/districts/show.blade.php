@@ -258,19 +258,19 @@
                                     <tr>
                                         <th scope="row">
                                             <a href="{{ route('routes.show', $route->slug) }}" class="font-display font-extrabold text-forest hover:underline">{{ $route->origin->name }} <span class="text-gold" aria-hidden="true">→</span><span class="sr-only">to</span> {{ $route->destination->name }}</a>
-                                            <span class="mt-1 block text-xs font-medium text-ink-soft">{{ $route->distanceLabel() }} · {{ $route->durationLabel() }}@if ($route->is_sample_fare && settings()->bool('demo_mode')) · <span class="badge-sample">Sample</span>@endif</span>
+                                            <span class="mt-1 block text-xs font-medium text-ink-soft">{{ $route->distanceLabel() }} · {{ $route->durationLabel() }}@if ($route->showsSamplePrice() && settings()->bool('demo_mode')) · <span class="badge-sample">Sample</span>@endif</span>
                                         </th>
                                         @foreach ($vehicles as $vehicle)
                                             @php($e = $fares[$route->id][$vehicle->id])
                                             <td class="text-right">
                                                 @if ($e['available'])
-                                                    <a href="{{ route('booking.create', ['pickup_location' => $route->origin->name, 'destination_location' => $route->destination->name, 'vehicle_category_id' => $vehicle->id]) }}" class="font-display font-bold text-forest hover:text-gold-600 hover:underline">{{ $e['total_formatted'] }}<span class="sr-only"> — book {{ $vehicle->name }}</span></a>
+                                                    <a href="{{ route('booking.create', $route->bookingQuery(['vehicle_category_id' => $vehicle->id])) }}" class="font-display font-bold text-forest hover:text-gold-600 hover:underline">{{ $e['total_formatted'] }}<span class="sr-only"> — book {{ $vehicle->name }}</span></a>
                                                 @else
                                                     <span class="text-xs text-ink-soft">On request</span>
                                                 @endif
                                             </td>
                                         @endforeach
-                                        <td class="text-right"><a href="{{ route('booking.create', ['pickup_location' => $route->origin->name, 'destination_location' => $route->destination->name]) }}" class="btn btn-gold btn-sm">Book<span class="sr-only"> {{ $route->name() }}</span></a></td>
+                                        <td class="text-right"><a href="{{ route('booking.create', $route->bookingQuery()) }}" class="btn btn-gold btn-sm">Book<span class="sr-only"> {{ $route->name() }}</span></a></td>
                                     </tr>
                                 @endforeach
                             </tbody>
@@ -287,7 +287,7 @@
                                     <h3 class="font-display text-lg font-extrabold"><a href="{{ route('routes.show', $route->slug) }}">{{ $route->origin->name }} <span class="text-gold" aria-hidden="true">→</span><span class="sr-only">to</span> {{ $route->destination->name }}</a></h3>
                                     <p class="text-xs text-ink-soft">{{ $route->distanceLabel() }} · {{ $route->durationLabel() }}</p>
                                 </div>
-                                <x-sample-badge :show="$route->is_sample_fare" />
+                                <x-sample-badge :show="$route->showsSamplePrice()" />
                             </div>
                             <dl class="divide-y divide-line">
                                 @foreach ($vehicles as $vehicle)
@@ -298,7 +298,7 @@
                                     </div>
                                 @endforeach
                             </dl>
-                            <div class="px-5 py-4"><a href="{{ route('booking.create', ['pickup_location' => $route->origin->name, 'destination_location' => $route->destination->name]) }}" class="btn btn-gold btn-sm w-full">Book this route</a></div>
+                            <div class="px-5 py-4"><a href="{{ route('booking.create', $route->bookingQuery()) }}" class="btn btn-gold btn-sm w-full">Book this route</a></div>
                         </article>
                     @endforeach
                 </div>

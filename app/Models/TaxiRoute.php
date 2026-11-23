@@ -71,6 +71,45 @@ class TaxiRoute extends Model
         return $query->orderBy('sort_order')->orderBy('id');
     }
 
+    /**
+     * Live price from the fleet fare rules (cheapest vehicle, One Way) — null when it can't be calculated.
+     *
+     * @return array{total: float, formatted: string, vehicle: string, distance_km: float, models: array}|null
+     */
+    public function livePrice(): ?array
+    {
+        return app(\App\Services\Fleet\RoutePriceService::class)->forRoute($this);
+    }
+
+    /** "From" price for cards and chips: the live fleet price, or the starting fare from Admin → Routes. */
+    public function priceFormatted(): string
+    {
+        return $this->livePrice()['formatted'] ?? inr($this->base_fare);
+    }
+
+    /** The SAMPLE badge applies only to the typed-in starting fare, never to a live fleet price. */
+    public function showsSamplePrice(): bool
+    {
+        return (bool) $this->is_sample_fare && ! $this->livePrice();
+    }
+
+    /**
+     * Query for "Book" links: pickup/drop names plus city-centre map points, so the booking form can price the trip
+     * immediately. Extra keys (e.g. vehicle_category_id) are merged in.
+     */
+    public function bookingQuery(array $extra = []): array
+    {
+        $o = $this->origin;
+        $d = $this->destination;
+
+        return array_merge(array_filter([
+            'pickup_location' => $o?->name,
+            'destination_location' => $d?->name,
+            'pickup_lat' => $o?->latitude, 'pickup_lng' => $o?->longitude,
+            'drop_lat' => $d?->latitude, 'drop_lng' => $d?->longitude,
+        ], fn ($v) => $v !== null && $v !== ''), $extra);
+    }
+
     public function name(): string
     {
         return ($this->origin?->name ?? '?').' to '.($this->destination?->name ?? '?');

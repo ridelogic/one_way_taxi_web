@@ -29,10 +29,11 @@
 
     <div class="route-ticket__foot">
         <div class="leading-tight">
-            <p class="text-[0.7rem] font-bold tracking-[0.12em] text-ink-soft uppercase">Starting fare</p>
-            <p class="mt-1 flex flex-wrap items-center gap-2"><span class="font-display text-[1.6rem] leading-none font-extrabold text-forest">{{ inr($route->base_fare) }}</span><x-sample-badge :show="$route->is_sample_fare" /></p>
+            <p class="text-[0.7rem] font-bold tracking-[0.12em] text-ink-soft uppercase">{{ $route->livePrice() ? 'Fare from' : 'Starting fare' }}</p>
+            <p class="mt-1 flex flex-wrap items-center gap-2"><span class="font-display text-[1.6rem] leading-none font-extrabold text-forest">{{ $route->priceFormatted() }}</span><x-sample-badge :show="$route->showsSamplePrice()" /></p>
+            @if ($live = $route->livePrice())<p class="mt-1 text-xs text-ink-soft">{{ $live['vehicle'] }} · one way</p>@endif
         </div>
-        <a href="{{ route('booking.create', ['pickup_location' => $route->origin->name, 'destination_location' => $route->destination->name]) }}" class="btn btn-gold btn-sm">
+        <a href="{{ route('booking.create', $route->bookingQuery()) }}" class="btn btn-gold btn-sm">
             Book Now <span class="sr-only">— {{ $route->name() }}</span>
         </a>
     </div>

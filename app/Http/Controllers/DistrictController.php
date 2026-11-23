@@ -48,12 +48,14 @@ class DistrictController extends Controller
 
         $district->load(['heroMedia', 'ogMedia', 'cities']);
         $routes = $district->routes(6);
-        $vehicles = VehicleCategory::active()->ordered()->get();
+        // With the fleet connection on, the grid columns are the admin's vehicle models and the prices are live fleet fares.
+        $vehicles = app(\App\Services\Fleet\WebsiteFleetQuote::class)->bookableVehicles(VehicleCategory::active()->ordered()->get());
 
-        // Fare grid: one estimate per route and vehicle type, from the existing fare rules and route fares.
+        // Fare grid: one estimate per route and vehicle type — the live fleet fare when available, otherwise the
+        // website's fare rules and route fares.
         $fares = $routes->mapWithKeys(fn (TaxiRoute $route) => [
             $route->id => $vehicles->mapWithKeys(fn (VehicleCategory $vehicle) => [
-                $vehicle->id => $calculator->estimate($route->origin, $route->destination, $vehicle),
+                $vehicle->id => $this->liveFare($route, $vehicle) ?? $calculator->estimate($route->origin, $route->destination, $vehicle),
             ]),
         ]);
 
@@ -85,6 +87,14 @@ class DistrictController extends Controller
         ]);
     }
 
+    /** Live fleet fare for one route and vehicle (shaped like a FareCalculator estimate), or null. */
+    private function liveFare(TaxiRoute $route, VehicleCategory $vehicle): ?array
+    {
+        $model = $vehicle->fleet_model_id ? ($route->livePrice()['models'][$vehicle->fleet_model_id] ?? null) : null;
+
+        return $model ? ['available' => true, 'total' => (string) $model['total'], 'total_formatted' => $model['formatted']] : null;
+    }
+
     /**
      * Lowest fare estimate per district route that is linked to an existing priced route (Admin → Routes), from the
      * existing FareCalculator — nothing is typed into the district.
@@ -97,6 +107,11 @@ class DistrictController extends Controller
         foreach ($district->districtRoutes()->active()->whereNotNull('taxi_route_id')->with('taxiRoute.origin', 'taxiRoute.destination')->get() as $item) {
             $route = $item->taxiRoute;
             if (! $route || ! $route->is_active || ! $route->origin || ! $route->destination) {
+                continue;
+            }
+            if ($live = $route->livePrice()) {
+                $fares[$item->id] = $live['formatted'];
+
                 continue;
             }
             $best = null;

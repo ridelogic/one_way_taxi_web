@@ -39,10 +39,14 @@ class RouteController extends Controller
         abort_unless($taxiRoute->is_active, 404);
 
         $taxiRoute->load(['origin', 'destination', 'media', 'destination.media']);
-        $vehicles = VehicleCategory::active()->with('media')->ordered()->get();
+        // With the fleet connection on: the admin's vehicle models, priced live with the fleet fare rules.
+        $vehicles = app(\App\Services\Fleet\WebsiteFleetQuote::class)->bookableVehicles(VehicleCategory::active()->with('media')->ordered()->get());
+        $live = $taxiRoute->livePrice();
 
         $estimates = $vehicles->mapWithKeys(fn (VehicleCategory $vehicle) => [
-            $vehicle->id => $calculator->estimate($taxiRoute->origin, $taxiRoute->destination, $vehicle),
+            $vehicle->id => ($vehicle->fleet_model_id && isset($live['models'][$vehicle->fleet_model_id]))
+                ? ['available' => true, 'total' => (string) $live['models'][$vehicle->fleet_model_id]['total'], 'total_formatted' => $live['models'][$vehicle->fleet_model_id]['formatted']]
+                : $calculator->estimate($taxiRoute->origin, $taxiRoute->destination, $vehicle),
         ]);
 
         $related = TaxiRoute::active()

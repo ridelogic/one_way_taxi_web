@@ -12,6 +12,8 @@
                 <div class="aform-grid">
                     <x-admin.input name="name" label="City name" :value="$city->name" required />
                     <x-admin.input name="state" label="State" :value="$city->state" />
+                    <x-admin.input name="latitude" label="Latitude (city centre)" type="number" step="0.0000001" :value="$city->latitude" help="Used to price routes live with the fleet fares. Filled automatically by php artisan cities:geocode." />
+                    <x-admin.input name="longitude" label="Longitude (city centre)" type="number" step="0.0000001" :value="$city->longitude" />
                     <x-admin.input name="slug" label="Slug" :value="$city->slug" data-slug-from="f_name" help="Leave blank to generate from the name." />
                     <x-admin.input name="sort_order" label="Order" type="number" :value="$city->sort_order" min="0" />
                 </div>

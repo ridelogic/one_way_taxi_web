@@ -14,6 +14,8 @@ class CityRequest extends AdminRequest
             'name' => ['required', 'string', 'max:100'],
             'slug' => ['required', 'string', 'max:120', 'alpha_dash', Rule::unique('cities', 'slug')->ignore($this->route('city'))],
             'state' => ['nullable', 'string', 'max:100'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90', 'required_with:longitude'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180', 'required_with:latitude'],
             'description' => ['nullable', 'string', 'max:2000'],
             'media_id' => ['nullable', 'integer', Rule::exists('media_assets', 'id')],
             'is_popular_destination' => ['boolean'],

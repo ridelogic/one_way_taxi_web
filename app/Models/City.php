@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class City extends Model
 {
-    protected $fillable = ['name', 'slug', 'state', 'description', 'media_id', 'is_popular_destination', 'is_active', 'sort_order'];
+    protected $fillable = ['name', 'slug', 'state', 'latitude', 'longitude', 'description', 'media_id', 'is_popular_destination', 'is_active', 'sort_order'];
 
     protected function casts(): array
     {

@@ -19,7 +19,7 @@
                 <input type="hidden" name="source" value="booking-page">
                 {{-- Filled from the Google Places suggestion and Directions route; the server re-checks them. --}}
                 @foreach (['pickup_lat', 'pickup_lng', 'drop_lat', 'drop_lng', 'route_km', 'route_sec', 'pickup_city'] as $hidden)
-                    <input type="hidden" name="{{ $hidden }}" value="{{ old($hidden) }}" data-fleet-hidden="{{ $hidden }}">
+                    <input type="hidden" name="{{ $hidden }}" value="{{ old($hidden, $prefill[$hidden] ?? '') }}" data-fleet-hidden="{{ $hidden }}">
                 @endforeach
 
                 <div class="trip-tabs w-full sm:w-auto" role="radiogroup" aria-label="Trip type">

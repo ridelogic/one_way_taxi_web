@@ -20,7 +20,7 @@
                     <h2 class="mt-12 text-2xl font-bold">Popular routes</h2>
                     <ul class="mt-4 flex flex-wrap gap-2">
                         @foreach ($popularRoutes as $r)
-                            <li><a href="{{ route('routes.show', $r->slug) }}" class="chip">{{ $r->name() }} <span class="font-bold text-gold-600">{{ inr($r->base_fare) }}</span></a></li>
+                            <li><a href="{{ route('routes.show', $r->slug) }}" class="chip">{{ $r->name() }} <span class="font-bold text-gold-600">{{ $r->priceFormatted() }}</span></a></li>
                         @endforeach
                     </ul>
                 @endif

@@ -16,11 +16,23 @@
     $val = fn (string $key) => $isSubmitted ? old($key, $prefill[$key] ?? '') : ($prefill[$key] ?? '');
     $err = fn (string $key) => $isSubmitted ? $errors->first($key) : null;
     $trip = $val('trip_type') ?: \App\Enums\TripType::OneWay->value;
+    // Fleet fares (same rules as the admin Add Booking screen): the admin's vehicle list, Google Places map points
+    // and live per-vehicle fares — exactly like the full /book page.
+    $fleetQuote = app(\App\Services\Fleet\WebsiteFleetQuote::class);
+    $vehicles = $fleetQuote->bookableVehicles(collect($vehicles));
+    $fleetTypes = $fleetQuote->vehicleTripTypes($vehicles);
+    $mapsKey = $fleetQuote->googleMapsKey();
 @endphp
 <div {{ $attributes->class(['card scroll-mt-28 overflow-hidden', 'rounded-[1.75rem] border-line/80 shadow-lift' => $hero, 'border-gold/30 shadow-lift' => ! $hero]) }} id="book-ride">
-    <form method="POST" action="{{ route('booking.store') }}" class="{{ $hero ? 'p-4 sm:p-6' : 'p-5 sm:p-7' }}" data-quote-form data-estimate-url="{{ route('booking.estimate') }}" novalidate>
+    <form method="POST" action="{{ route('booking.store') }}" class="{{ $hero ? 'p-4 sm:p-6' : 'p-5 sm:p-7' }}" data-quote-form data-estimate-url="{{ route('booking.estimate') }}"
+        @if ($mapsKey) data-maps-key="{{ $mapsKey }}" @endif
+        data-fleet-vehicles='@json((object) $fleetTypes)' data-packages-url="{{ route('booking.rental-packages') }}" novalidate>
         @csrf
         <input type="hidden" name="source" value="widget">
+        {{-- Map points and measured route from Google Places / Directions (re-checked on the server). --}}
+        @foreach (['pickup_lat', 'pickup_lng', 'drop_lat', 'drop_lng', 'route_km', 'route_sec', 'pickup_city'] as $hidden)
+            <input type="hidden" name="{{ $hidden }}" value="{{ $val($hidden) }}" data-fleet-hidden="{{ $hidden }}">
+        @endforeach
 
             <div class="flex flex-col gap-4">
                 <div>
@@ -49,15 +61,20 @@
 
         <div @class(['mt-5 grid gap-4', 'sm:grid-cols-2' => $hero])>
             <x-form.field name="pickup_location" for="{{ $uid }}-pickup" label="Pickup Location" icon="map-pin" :error="$err('pickup_location')">
-                <input id="{{ $uid }}-pickup" type="text" name="pickup_location" list="{{ $uid }}-cities" placeholder="Enter pickup city or area" autocomplete="off" required maxlength="120" value="{{ $val('pickup_location') }}" class="form-control form-control-icon" data-estimate-input>
+                <input id="{{ $uid }}-pickup" type="text" name="pickup_location" list="{{ $uid }}-cities" placeholder="Enter pickup city or area" autocomplete="off" required maxlength="255" value="{{ $val('pickup_location') }}" class="form-control form-control-icon" data-estimate-input data-place="pickup">
             </x-form.field>
 
             <x-form.field name="destination_location" for="{{ $uid }}-destination" label="Drop Location" icon="flag" :error="$err('destination_location')" data-trip-show="local one_way outstation">
-                <input id="{{ $uid }}-destination" type="text" name="destination_location" list="{{ $uid }}-cities" placeholder="Enter drop city or area" autocomplete="off" required maxlength="120" value="{{ $val('destination_location') }}" class="form-control form-control-icon" data-estimate-input>
+                <input id="{{ $uid }}-destination" type="text" name="destination_location" list="{{ $uid }}-cities" placeholder="Enter drop city or area" autocomplete="off" required maxlength="255" value="{{ $val('destination_location') }}" class="form-control form-control-icon" data-estimate-input data-place="drop">
             </x-form.field>
 
             @unless ($hero)
-                <x-form.field name="rental_package" for="{{ $uid }}-package" label="Rental Package" icon="clock" :error="$err('rental_package')" data-trip-show="rental">
+                <x-form.field name="fleet_package_id" for="{{ $uid }}-fleet-package" label="Rental Package" icon="clock" :error="$err('fleet_package_id')" data-trip-show="rental" data-fleet-package-field hidden>
+                    <select id="{{ $uid }}-fleet-package" name="fleet_package_id" required disabled class="form-control form-control-icon" data-estimate-input data-selected="{{ $val('fleet_package_id') }}">
+                        <option value="">Select vehicle and pickup first</option>
+                    </select>
+                </x-form.field>
+                <x-form.field name="rental_package" for="{{ $uid }}-package" label="Rental Package" icon="clock" :error="$err('rental_package')" data-trip-show="rental" data-site-package-field>
                     <select id="{{ $uid }}-package" name="rental_package" required class="form-control form-control-icon">
                         <option value="">Select package</option>
                         @foreach (settings()->lines('rental_packages') as $package)
@@ -68,11 +85,11 @@
             @endunless
 
             <x-form.field name="travel_date" for="{{ $uid }}-date" label="Travel Date" icon="calendar" :error="$err('travel_date')">
-                <input id="{{ $uid }}-date" type="date" name="travel_date" min="{{ now()->toDateString() }}" max="{{ now()->addYear()->toDateString() }}" value="{{ $val('travel_date') }}" required class="form-control form-control-icon">
+                <input id="{{ $uid }}-date" type="date" name="travel_date" min="{{ now()->toDateString() }}" max="{{ now()->addYear()->toDateString() }}" value="{{ $val('travel_date') }}" required class="form-control form-control-icon" data-estimate-input>
             </x-form.field>
 
             <x-form.field name="return_date" for="{{ $uid }}-return" label="Return Date" icon="calendar" :error="$err('return_date')" data-trip-show="outstation">
-                <input id="{{ $uid }}-return" type="date" name="return_date" min="{{ now()->toDateString() }}" max="{{ now()->addYear()->toDateString() }}" value="{{ $val('return_date') }}" class="form-control form-control-icon">
+                <input id="{{ $uid }}-return" type="date" name="return_date" min="{{ now()->toDateString() }}" max="{{ now()->addYear()->toDateString() }}" value="{{ $val('return_date') }}" class="form-control form-control-icon" data-estimate-input>
             </x-form.field>
 
             <x-form.field name="travel_time" for="{{ $uid }}-time" label="Travel Time" icon="clock" :error="$err('travel_time')">
@@ -83,7 +100,7 @@
                 <select id="{{ $uid }}-vehicle" name="vehicle_category_id" required class="form-control form-control-icon" data-estimate-input>
                     <option value="">Select vehicle</option>
                     @foreach ($vehicles as $vehicle)
-                        <option value="{{ $vehicle->id }}" @selected((string) $val('vehicle_category_id') === (string) $vehicle->id)>{{ $vehicle->name }} · {{ $vehicle->passenger_capacity }} seats</option>
+                        <option value="{{ $vehicle->id }}" @selected((string) $val('vehicle_category_id') === (string) $vehicle->id) @isset($fleetTypes[$vehicle->id]) data-fleet-types="{{ implode(' ', $fleetTypes[$vehicle->id]) }}" @endisset>{{ $vehicle->name }} · {{ $vehicle->passenger_capacity }} seats</option>
                     @endforeach
                 </select>
             </x-form.field>

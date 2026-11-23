@@ -5,7 +5,7 @@
         <ul class="mt-6 flex flex-wrap gap-3">
             <li class="flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-semibold text-forest shadow-soft"><x-icon name="road" :size="16" class="text-fresh" /> {{ $route->distanceLabel() }}</li>
             <li class="flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-semibold text-forest shadow-soft"><x-icon name="clock" :size="16" class="text-fresh" /> {{ $route->durationLabel() }}</li>
-            <li class="flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-semibold text-forest shadow-soft">From <span class="text-gold-600">{{ inr($route->base_fare) }}</span> <x-sample-badge :show="$route->is_sample_fare" /></li>
+            <li class="flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-semibold text-forest shadow-soft">From <span class="text-gold-600">{{ $route->priceFormatted() }}</span> <x-sample-badge :show="$route->showsSamplePrice()" /></li>
         </ul>
     </x-page-banner>
 
@@ -27,7 +27,7 @@
                                 <p class="text-sm text-ink-soft">{{ $vehicle->passenger_capacity }} seats · {{ $vehicle->luggage_capacity }} {{ \Illuminate\Support\Str::plural('bag', $vehicle->luggage_capacity) }}</p>
                             </div>
                             <p class="font-display text-xl font-extrabold text-forest max-sm:col-start-2 sm:w-32 sm:text-right">{{ $e['available'] ? $e['total_formatted'] : 'On request' }}</p>
-                            <a class="btn btn-gold btn-sm max-sm:col-span-2 sm:w-20" href="{{ route('booking.create', ['pickup_location' => $route->origin->name, 'destination_location' => $route->destination->name, 'vehicle_category_id' => $vehicle->id]) }}">Book<span class="sr-only"> {{ $vehicle->name }}</span></a>
+                            <a class="btn btn-gold btn-sm max-sm:col-span-2 sm:w-20" href="{{ route('booking.create', $route->bookingQuery(['vehicle_category_id' => $vehicle->id])) }}">Book<span class="sr-only"> {{ $vehicle->name }}</span></a>
                         </div>
                     @endforeach
                 </div>
@@ -47,7 +47,7 @@
                 @endif
             </div>
             <aside class="lg:sticky lg:top-28">
-                <x-booking-card :cities="$cities" :vehicles="$vehicles" :prefill="['pickup_location' => $route->origin->name, 'destination_location' => $route->destination->name]" />
+                <x-booking-card :cities="$cities" :vehicles="$vehicles" :prefill="$route->bookingQuery()" />
             </aside>
         </div>
     </section>

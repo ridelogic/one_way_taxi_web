@@ -34,7 +34,7 @@
                         <x-route-card :route="$route" :heading-level="2" />
                     @endforeach
                 </div>
-                @if (settings()->bool('demo_mode') && $routes->contains('is_sample_fare', true))
+                @if (settings()->bool('demo_mode') && $routes->contains(fn ($r) => $r->showsSamplePrice()))
                     <p class="mt-6 text-sm text-ink-soft">Fares marked <span class="badge-sample">Sample</span> are demonstration values pending verification. Tolls, permits and parking extra as applicable.</p>
                 @endif
                 {{ $routes->links() }}

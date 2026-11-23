@@ -48,7 +48,9 @@ class BookingController extends Controller
         $vehicle = $vehicles->firstWhere('id', $request->integer('vehicle_category_id'));
 
         $estimate = null;
-        if ($pickupText !== '' && ($tripType === TripType::Rental || ($destinationText !== '' && mb_strtolower($pickupText) !== mb_strtolower($destinationText)))) {
+        // With map points (route "Book" links) the page's live fleet estimate takes over right after loading.
+        $hasMapPoints = $this->mapPoints($request) !== [] && app(\App\Services\Fleet\FleetFareService::class)->available();
+        if (! $hasMapPoints && $pickupText !== '' && ($tripType === TripType::Rental || ($destinationText !== '' && mb_strtolower($pickupText) !== mb_strtolower($destinationText)))) {
             $estimate = $this->quote($tripType, City::resolve($pickupText), City::resolve($destinationText), $vehicle, $pickupText, $destinationText);
         }
 
@@ -70,6 +72,8 @@ class BookingController extends Controller
                 'return_date' => $tripType === TripType::Outstation && $returnDate && $returnDate >= ($travelDate ?? $returnDate) ? $returnDate : null,
                 'travel_time' => preg_match('/^\d{2}:\d{2}$/', (string) $request->query('travel_time')) ? $request->query('travel_time') : null,
                 'rental_package' => in_array($request->query('rental_package'), settings()->lines('rental_packages'), true) ? $request->query('rental_package') : null,
+                // City-centre map points from route "Book" links, so the fleet fare shows straight away.
+                ...$this->mapPoints($request),
             ],
             'seo' => Seo::make('Book a Taxi — Local, Rental, One Way or Round Trip', 'Book a Local, Rental, One Way or Round Trip taxi with a fare estimate where available. Our team confirms every booking by phone.'),
         ]);
@@ -221,6 +225,22 @@ class BookingController extends Controller
         }
 
         return $this->calculator->quickQuote($pickup, $destination, $tripType, $pickupText, $destinationText);
+    }
+
+    /** @return array<string, string> valid pickup_/drop_ lat/lng query values */
+    private function mapPoints(Request $request): array
+    {
+        $points = [];
+        foreach (['pickup' => 'pickup', 'drop' => 'drop'] as $p) {
+            $lat = $request->query($p.'_lat');
+            $lng = $request->query($p.'_lng');
+            if (is_numeric($lat) && is_numeric($lng) && abs((float) $lat) <= 90 && abs((float) $lng) <= 180) {
+                $points[$p.'_lat'] = (string) (float) $lat;
+                $points[$p.'_lng'] = (string) (float) $lng;
+            }
+        }
+
+        return $points;
     }
 
     private function validDate(mixed $value): ?string

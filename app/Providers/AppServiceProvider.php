@@ -23,6 +23,8 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->app->singleton(Settings::class);
         $this->app->singleton(AppLinks::class);
+        // One instance per request so a page with many route cards prices each route once.
+        $this->app->singleton(\App\Services\Fleet\RoutePriceService::class);
     }
 
     /**

@@ -257,7 +257,7 @@
         document.addEventListener('click', function (e) {
             var btn = e.target.closest('[data-pick-vehicle]');
             var select = form.querySelector('[name="vehicle_category_id"]');
-            if (!btn || !select) return;
+            if (!btn || !select || !(form.contains(btn) || (panel && panel.contains(btn)))) return;
             select.value = btn.getAttribute('data-pick-vehicle');
             select.dispatchEvent(new Event('change', { bubbles: true }));
             select.focus();
@@ -457,11 +457,21 @@
         };
 
         if (key) {
-            window.__owtPlacesReady = function () { attachPlaces(); };
-            var s = document.createElement('script');
-            s.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(key) + '&libraries=places&callback=__owtPlacesReady&loading=async';
-            s.async = true;
-            document.head.appendChild(s);
+            // One Google Maps script for every booking form on the page.
+            var waiting = window.__owtPlacesWaiting = window.__owtPlacesWaiting || [];
+            if (window.google && window.google.maps && window.google.maps.places) {
+                attachPlaces();
+            } else {
+                waiting.push(attachPlaces);
+                if (!window.__owtPlacesLoading) {
+                    window.__owtPlacesLoading = true;
+                    window.__owtPlacesReady = function () { (window.__owtPlacesWaiting || []).splice(0).forEach(function (fn) { fn(); }); };
+                    var s = document.createElement('script');
+                    s.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(key) + '&libraries=places&callback=__owtPlacesReady&loading=async';
+                    s.async = true;
+                    document.head.appendChild(s);
+                }
+            }
         }
 
         if (vehicleSelect) vehicleSelect.addEventListener('change', syncPackages);
