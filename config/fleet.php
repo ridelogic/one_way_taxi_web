@@ -3,22 +3,19 @@
 /*
  * Fleet backend (the OnewayTaxi admin / dispatcher, driver app and passenger app).
  *
- * Fare configuration and bookings live in that system's MongoDB. When enabled, the website
- * calculates fares with the same rules as the admin "Add Booking" screen and also creates the
- * booking in MongoDB so it appears in the dispatcher's Manage Booking list.
+ * Fare configuration and bookings live in that system's database. The website has no database connection to it:
+ * it calls the admin's web API (FLEET_ADMIN_URL/webapi/db), which reads fares and saves website bookings in the
+ * dispatcher's Manage Booking list. Fares use the same rules as the admin "Add Booking" screen.
  */
 return [
-    'enabled' => (bool) env('FLEET_MONGO_ENABLED', false),
+    // FLEET_MONGO_ENABLED is the older name of the same switch.
+    'enabled' => (bool) env('FLEET_ENABLED', env('FLEET_MONGO_ENABLED', false)),
 
-    'mongo' => [
-        'host' => env('FLEET_MONGO_HOST', '127.0.0.1:27017'),
-        'database' => env('FLEET_MONGO_DATABASE', ''),
-        'username' => env('FLEET_MONGO_USERNAME', ''),
-        'password' => env('FLEET_MONGO_PASSWORD', ''),
-        'auth_source' => env('FLEET_MONGO_AUTH_SOURCE', 'admin'),
-        'auth_mechanism' => env('FLEET_MONGO_AUTH_MECHANISM', 'SCRAM-SHA-1'),
-        'timeout_ms' => (int) env('FLEET_MONGO_TIMEOUT_MS', 5000),
-    ],
+    // Must match WEB_DATA_API_KEY in the admin's application/classes/common_config.php (a dedicated secret).
+    'api_key' => env('FLEET_API_KEY', ''),
+
+    // Seconds to wait for one admin API call.
+    'api_timeout' => (int) env('FLEET_API_TIMEOUT', 10),
 
     'node_server' => env('FLEET_NODE_SERVER', ''),
     'subdomain_name' => env('FLEET_SUBDOMAIN_NAME', ''),

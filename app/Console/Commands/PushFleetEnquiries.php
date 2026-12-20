@@ -16,7 +16,7 @@ class PushFleetEnquiries extends Command
     public function handle(FleetBookingService $service): int
     {
         if (! $service->enabled()) {
-            $this->error('The fleet connection is off (FLEET_MONGO_ENABLED / FLEET_PUSH_BOOKINGS) or the mongodb extension is missing.');
+            $this->error('The fleet connection is off (FLEET_ENABLED / FLEET_PUSH_BOOKINGS) or FLEET_ADMIN_URL / FLEET_API_KEY is not set.');
 
             return self::FAILURE;
         }

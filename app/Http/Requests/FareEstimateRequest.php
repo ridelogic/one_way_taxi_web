@@ -4,6 +4,8 @@ namespace App\Http\Requests;
 
 use App\Enums\TripType;
 use App\Models\City;
+use App\Services\Fleet\FleetFareService;
+use App\Services\Fleet\PlaceCoordinates;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -46,10 +48,30 @@ class FareEstimateRequest extends FormRequest
     /** Fields the fleet fare calculator reads. */
     public function fleetInput(): array
     {
-        return $this->only([
+        $input = $this->only([
             'pickup_location', 'destination_location', 'pickup_lat', 'pickup_lng', 'drop_lat', 'drop_lng',
             'route_km', 'route_sec', 'travel_date', 'travel_time', 'return_date', 'fleet_package_id',
         ]);
+
+        // A place picked from the city / airport list has no map point: look it up on the server so the
+        // fleet fare can still be calculated (road distance then comes from Google Directions on the server).
+        $missingPickup = ! is_numeric($input['pickup_lat'] ?? null) || ! is_numeric($input['pickup_lng'] ?? null);
+        $missingDrop = $this->tripType() !== TripType::Rental
+            && (! is_numeric($input['drop_lat'] ?? null) || ! is_numeric($input['drop_lng'] ?? null));
+
+        if (($missingPickup || $missingDrop) && app(FleetFareService::class)->available()) {
+            $places = app(PlaceCoordinates::class);
+            if ($missingPickup && ($p = $places->find($input['pickup_location'] ?? null))) {
+                [$input['pickup_lat'], $input['pickup_lng']] = $p;
+                unset($input['route_km'], $input['route_sec']); // a browser measurement belonged to other points
+            }
+            if ($missingDrop && ($d = $places->find($input['destination_location'] ?? null))) {
+                [$input['drop_lat'], $input['drop_lng']] = $d;
+                unset($input['route_km'], $input['route_sec']);
+            }
+        }
+
+        return $input;
     }
 
     /** @return array<int, callable> */

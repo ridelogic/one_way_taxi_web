@@ -29,5 +29,8 @@
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
+        <!-- Tests never call the real fleet admin; fleet tests switch it on with fakes. -->
+        <env name="FLEET_ENABLED" value="false"/>
+        <env name="FLEET_MONGO_ENABLED" value="false"/>
     </php>
 </phpunit>

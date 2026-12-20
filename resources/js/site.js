@@ -154,6 +154,20 @@
     });
 
     /* ---------- Homepage taxi search: checks before opening the booking page ---------- */
+    /* ---------- Google Places (one Maps script for every form on the page) ---------- */
+    var loadPlaces = function (key, ready) {
+        if (window.google && window.google.maps && window.google.maps.places) { ready(); return; }
+        var waiting = window.__owtPlacesWaiting = window.__owtPlacesWaiting || [];
+        waiting.push(ready);
+        if (window.__owtPlacesLoading) return;
+        window.__owtPlacesLoading = true;
+        window.__owtPlacesReady = function () { (window.__owtPlacesWaiting || []).splice(0).forEach(function (fn) { fn(); }); };
+        var s = document.createElement('script');
+        s.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(key) + '&libraries=places&callback=__owtPlacesReady&loading=async';
+        s.async = true;
+        document.head.appendChild(s);
+    };
+
     document.querySelectorAll('[data-trip-search]').forEach(function (form) {
         var message = form.querySelector('[data-search-error]');
         var leadHours = parseInt(form.getAttribute('data-lead-hours') || '0', 10);
@@ -194,6 +208,29 @@
         });
         form.addEventListener('input', reset);
         form.addEventListener('change', reset);
+
+        // Map suggestions: the chosen place's point goes to /book so the trip can be priced there.
+        var heroKey = form.getAttribute('data-maps-key');
+        if (heroKey) {
+            loadPlaces(heroKey, function () {
+                form.querySelectorAll('[data-place]').forEach(function (field) {
+                    var which = field.getAttribute('data-place');
+                    var lat = form.querySelector('[data-point="' + which + '_lat"]'), lng = form.querySelector('[data-point="' + which + '_lng"]');
+                    var setPoint = function (a, b) { lat.value = a; lng.value = b; lat.disabled = lng.disabled = a === ''; };
+                    field.removeAttribute('list');
+                    var ac = new google.maps.places.Autocomplete(field, { componentRestrictions: { country: 'in' }, fields: ['geometry', 'formatted_address', 'name'] });
+                    var chosen = field.value;
+                    ac.addListener('place_changed', function () {
+                        var place = ac.getPlace();
+                        if (!place || !place.geometry) return;
+                        if (place.name && place.formatted_address && place.formatted_address.indexOf(place.name) !== 0) field.value = place.name + ', ' + place.formatted_address;
+                        chosen = field.value;
+                        setPoint(place.geometry.location.lat().toFixed(7), place.geometry.location.lng().toFixed(7));
+                    });
+                    field.addEventListener('input', function () { if (field.value !== chosen) setPoint('', ''); });
+                });
+            });
+        }
         form.addEventListener('submit', function (e) {
             reset();
             var found = problem();
@@ -456,23 +493,7 @@
             if (hidden('pickup_lat').value && hidden('drop_lat').value) measure();
         };
 
-        if (key) {
-            // One Google Maps script for every booking form on the page.
-            var waiting = window.__owtPlacesWaiting = window.__owtPlacesWaiting || [];
-            if (window.google && window.google.maps && window.google.maps.places) {
-                attachPlaces();
-            } else {
-                waiting.push(attachPlaces);
-                if (!window.__owtPlacesLoading) {
-                    window.__owtPlacesLoading = true;
-                    window.__owtPlacesReady = function () { (window.__owtPlacesWaiting || []).splice(0).forEach(function (fn) { fn(); }); };
-                    var s = document.createElement('script');
-                    s.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(key) + '&libraries=places&callback=__owtPlacesReady&loading=async';
-                    s.async = true;
-                    document.head.appendChild(s);
-                }
-            }
-        }
+        if (key) loadPlaces(key, attachPlaces);
 
         if (vehicleSelect) vehicleSelect.addEventListener('change', syncPackages);
         form.addEventListener('trip-change', function () { syncVehicles(); syncPackages(); measure(); });

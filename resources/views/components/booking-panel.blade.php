@@ -19,6 +19,8 @@
         ['value' => \App\Enums\TripType::Local->value, 'label' => \App\Enums\TripType::Local->label(), 'icon' => \App\Enums\TripType::Local->icon()],
         ['value' => \App\Enums\TripType::Rental->value, 'label' => \App\Enums\TripType::Rental->label(), 'icon' => \App\Enums\TripType::Rental->icon()],
     ];
+    // Google Places suggestions (with map points, so /book can price the trip) when the fleet's Google key is available.
+    $mapsKey = app(\App\Services\Fleet\WebsiteFleetQuote::class)->googleMapsKey();
     $airports = [
         'Chennai, Chennai International Airport (MAA)', 'Coimbatore, Coimbatore International Airport (CJB)',
         'Madurai, Madurai Airport (IXM)', 'Tiruchirappalli, Tiruchirappalli International Airport (TRZ)',
@@ -30,7 +32,10 @@
 <div id="book-ride" class="booking-panel scroll-mt-24 {{ $inHero ? 'booking-panel--hero' : '' }}">
     <div class="{{ $inHero ? 'container-wide' : 'container-site' }}">
         <form method="GET" action="{{ route('booking.create') }}" class="booking-form booking-form__body" aria-labelledby="book-ride-title"
-              data-trip-search data-lead-hours="{{ $leadHours }}">
+              data-trip-search data-lead-hours="{{ $leadHours }}" @if ($mapsKey) data-maps-key="{{ $mapsKey }}" @endif>
+            @foreach (['pickup_lat', 'pickup_lng', 'drop_lat', 'drop_lng'] as $hidden)
+                <input type="hidden" name="{{ $hidden }}" value="" disabled data-point="{{ $hidden }}">
+            @endforeach
             <div class="booking-form__head">
                 <div class="booking-tabs booking-tabs--4" role="radiogroup" aria-label="Trip type">
                     @foreach ($tabs as $tab)
@@ -60,11 +65,11 @@
 
             <div class="booking-fields">
                 <x-form.field name="pickup_location" for="bp-pickup" label="Pickup Location" required icon="map-pin" class="field-wide" :error="false">
-                    <input id="bp-pickup" type="text" name="pickup_location" list="bp-cities" placeholder="Pickup city" autocomplete="off" required minlength="2" maxlength="120" class="form-control form-control-icon" @if (! empty($prefill['pickup_location'])) value="{{ $prefill['pickup_location'] }}" @endif>
+                    <input id="bp-pickup" type="text" name="pickup_location" list="bp-cities" data-place="pickup" placeholder="Pickup city" autocomplete="off" required minlength="2" maxlength="120" class="form-control form-control-icon" @if (! empty($prefill['pickup_location'])) value="{{ $prefill['pickup_location'] }}" @endif>
                 </x-form.field>
 
                 <x-form.field name="destination_location" for="bp-destination" label="Drop Location" required icon="flag" class="field-wide" :error="false" data-trip-show="local one_way round_trip">
-                    <input id="bp-destination" type="text" name="destination_location" list="bp-cities" placeholder="Drop city, area or airport" autocomplete="off" required minlength="2" maxlength="120" class="form-control form-control-icon">
+                    <input id="bp-destination" type="text" name="destination_location" list="bp-cities" data-place="drop" placeholder="Drop city, area or airport" autocomplete="off" required minlength="2" maxlength="120" class="form-control form-control-icon">
                 </x-form.field>
 
                 <x-form.field name="travel_date" for="bp-date" label="Pickup Date" required icon="calendar" class="field-narrow" :error="false">

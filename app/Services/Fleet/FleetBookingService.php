@@ -7,7 +7,6 @@ use App\Models\Booking;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
-use MongoDB\BSON\UTCDateTime;
 
 /**
  * Saves a website booking in the fleet MongoDB as an enquiry (collection enquiry_logs), shaped exactly like a
@@ -259,7 +258,7 @@ class FleetBookingService
         $doc += $this->tripLocationInfo($passengerId, $companyId);
 
         // Trip count and split details are added when the dispatcher moves the enquiry to Manage Trips.
-        $this->mongo->collection(self::COLLECTION)->insertOne($doc);
+        $this->mongo->insertOne(self::COLLECTION, $doc);
 
         return $logId;
     }
@@ -280,14 +279,14 @@ class FleetBookingService
             if (! empty($b['email'])) {
                 $set['email'] = $b['email'];
             }
-            $this->mongo->collection('passengers')->updateOne(['_id' => (int) $existing['_id']], ['$set' => $set]);
+            $this->mongo->updateOne('passengers', ['_id' => (int) $existing['_id']], ['$set' => $set]);
 
             return (int) $existing['_id'];
         }
 
         $referralOn = (string) $this->settings->get('referral_settings', '1') !== '2';
         $id = $this->mongo->nextId('passengers');
-        $this->mongo->collection('passengers')->insertOne([
+        $this->mongo->insertOne('passengers', [
             '_id' => $id,
             'name' => $name,
             'email' => (string) ($b['email'] ?? ''),
@@ -355,8 +354,8 @@ class FleetBookingService
         ];
     }
 
-    private function date(\DateTimeInterface $at): UTCDateTime
+    private function date(\DateTimeInterface $at): mixed
     {
-        return new UTCDateTime($at->getTimestamp() * 1000);
+        return $this->mongo->date($at);
     }
 }
